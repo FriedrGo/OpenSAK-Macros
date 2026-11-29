@@ -11,7 +11,8 @@ GSAK's with a few small differences) and fills only the columns GCDroid uses.
 
 ## What it needs
 
-- OpenSAK with macro API version 4 or newer
+- OpenSAK with macro API version 5 or newer (OpenSAK 1.23.0; version 1.0
+  of this macro runs on API 4)
 - Permissions: `write-files`
 
 The export is the macro's own database (`opensak.macro_db()`), a file
@@ -37,7 +38,8 @@ permissions**, or allow it when OpenSAK asks).
    let GCDroid merge it into an existing database). You may rename it;
    GCDroid accepts any `*.db3` name.
 
-Every run replaces the contents of `gcdroid-export.db3`.
+Every run replaces the contents of `gcdroid-export.db3` (unless another
+macro calls it with `append`, see below).
 
 **Keeping the file out of the macros folder:** the file always lands next to
 the macro file. Copy the macro into OpenSAK's temp folder and run it from
@@ -65,6 +67,42 @@ to OpenSAK's temp folder and run that copy; then copy
 progress bar you can cancel. A cancelled export is incomplete — run the
 macro again.
 
+## Calling it from another macro
+
+Since 1.1 another macro can run the export with `opensak.run_macro()` and
+pass the settings as a table. The form is then not shown, and its
+remembered values are left alone:
+
+```lua
+local r = opensak.run_macro("gcdroid-export.lua", {
+    codes         = { "GC1", "GC2" },  -- only these caches of the active database
+    active_filter = false,             -- without codes: only the active filter
+    max_logs      = 0,                 -- newest logs per cache, 0 = all
+    append        = true,              -- add to what an earlier call wrote
+    post_sql      = { "UPDATE macro.Caches SET ..." },
+})
+-- r = { path = ..., selected = n, written = n, caches = n, cancelled = bool }
+```
+
+All keys are optional; an unknown key is an error.
+
+- `codes` — export only these GC codes from the active database. Without
+  `codes`, `active_filter` decides, as in the form.
+- `append` — keep the tables an earlier call wrote and add the new caches.
+  A cache that is already in the file is kept as it is. To put several
+  databases into one file, call `opensak.switch_database()` between the
+  calls.
+- `post_sql` — one SQL statement or a list of them. They run on the
+  exported tables (schema `macro`) after the data is written and before the
+  indexes are built, while the database is still active. Use them to adjust
+  the export, for example to change names or flags for GCDroid.
+- The result tells you the file's path, how many caches were selected, how
+  many this call added (`written`), the total in the file (`caches`), and
+  whether the export was cancelled.
+
+The file is always this macro's own `gcdroid-export.db3`, also when another
+macro calls it.
+
 ## What is exported
 
 | GCDroid / GSAK table | Filled from |
@@ -81,9 +119,22 @@ Corrected coordinates are stored the GSAK way: the cache's coordinates are
 the corrected ones with *HasCorrected* set, and the posted coordinates are
 kept in the `Corrected` table.
 
+Distance (km), degrees and bearing (N, NE, …) are calculated as in GSAK:
+from OpenSAK's current centre point (the one in the centre drop-down) to
+the cache's written position, so to the corrected coordinates where a
+cache has them. To measure from somewhere else, change the centre before
+you run the macro. They use OpenSAK's GSAK-compatible SQL functions
+`g_Distance`, `g_Bearing2` and `g_Bearing1` (great circle).
+
+Lab caches without a container get *Virtual*, like virtual and webcam
+caches.
+
 Not exported: trackables, images, and GSAK-only columns (macro flags, user
 sort, user data, colours, lock …), which keep GSAK's defaults.
 
 ## Changes
 
+- 1.1 — distance, degrees and bearing are filled in; other macros can
+  call the export with options (`codes`, `append`, `post_sql`, …) and get
+  a result back; lab caches get the *Virtual* container; needs API 5
 - 1.0 — first version

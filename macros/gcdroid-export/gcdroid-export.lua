@@ -1,8 +1,8 @@
 -- OpenSAK Macro
 -- Name: Export to GCDroid
 -- Author: nagisml
--- Version: 1.0
--- Requires-API: 4
+-- Version: 1.1
+-- Requires-API: 5
 -- Description: Writes the active database as a GCDroid database (GSAK's sqlite.db3 layout) with only what GCDroid reads
 -- Permissions: write-files
 -- Headless: yes
@@ -36,6 +36,32 @@ out (the image tables exist but stay empty).
 Corrected coordinates are stored the GSAK way: Caches.Latitude/Longitude
 hold the corrected position with HasCorrected = 1, the posted one is in
 Corrected.kBeforeLat/kBeforeLon and Caches.LatOriginal/LonOriginal.
+
+Distance (km), Degrees and Bearing (N, NE, ...) are measured, as in GSAK,
+from OpenSAK's active centre point (opensak.center()) to
+Caches.Latitude/Longitude, so to the corrected position where there is one.
+OpenSAK's own caches.distance is not used: it goes to the posted position.
+
+Called from another macro (since 1.1), the options come as a table instead
+of the form, which is then not shown (and its remembered values are left
+alone):
+  local r = opensak.run_macro("gcdroid-export.lua", {
+      codes    = { "GC1", "GC2" },  -- only these caches of the active database
+                                    -- (default: active_filter decides)
+      active_filter = false,        -- without codes: only the active filter
+      max_logs = 0,                 -- newest logs per cache, 0 = all
+      append   = true,              -- add to the tables an earlier call wrote
+                                    -- instead of replacing them; a cache that
+                                    -- is there already is kept as it is
+      post_sql = { "UPDATE macro.Caches SET ..." },  -- run on the written
+                                    -- tables (schema macro) before the
+                                    -- indexes are built, while the database
+                                    -- is still active
+  })
+  -- r = { path = <file>, selected = n, written = n, caches = n, cancelled = bool }
+With append, several databases go into one file: switch_database() between
+the calls. The file is this macro's (<file name>.db3 next to it), also when
+another macro calls it.
 ]]
 
 -- ── Settings ────────────────────────────────────────────────────────────────
@@ -47,7 +73,16 @@ Corrected.kBeforeLat/kBeforeLon and Caches.LatOriginal/LonOriginal.
 --   active_filter  no (default): every cache of the database; yes: only the
 --                  active filter
 --   max_logs       newest logs kept per cache; 0 (default) = all of them
-local settings = opensak.form{
+local OPTIONS = ...
+if OPTIONS ~= nil and type(OPTIONS) ~= "table" then
+    error("gcdroid-export: the options must be a table, e.g. { max_logs = 0 }")
+end
+local KNOWN_OPTIONS = { codes = true, active_filter = true, max_logs = true, append = true, post_sql = true }
+for key in pairs(OPTIONS or {}) do
+    if not KNOWN_OPTIONS[key] then error("gcdroid-export: unknown option " .. tostring(key)) end
+end
+
+local settings = OPTIONS or opensak.form{
     title = "Export to GCDroid",
     remember = true,
     fields = {
@@ -60,6 +95,10 @@ local settings = opensak.form{
 if not settings then return end         -- cancelled
 local ONLY_ACTIVE_FILTER = settings.active_filter == true
 local MAX_LOGS_PER_CACHE = math.floor(tonumber(settings.max_logs) or 0)
+local CODES = OPTIONS and OPTIONS.codes          -- nil: the active filter, or everything
+local APPEND = OPTIONS ~= nil and OPTIONS.append == true
+local POST_SQL = (OPTIONS and OPTIONS.post_sql) or {}
+if type(POST_SQL) == "string" then POST_SQL = { POST_SQL } end
 
 -- Caches per SQL statement (each statement must finish within 60 s).
 local BATCH = 2000
@@ -114,10 +153,10 @@ local UNIQUE_INDEXES = {
 }
 -- The rest after the data, which is faster.
 local OTHER_INDEXES = {
-    "CREATE INDEX macro.CachesSmart on Caches (smartname collate nocase)",
-    "CREATE INDEX macro.LatLon_String on Caches (Latitude,Longitude)",
-    "CREATE INDEX macro.CacheImagesI1 on CacheImages (iCode)",
-    "CREATE INDEX macro.LogImagesI1 on LogImages (iCode,iLogId)",
+    "CREATE INDEX IF NOT EXISTS macro.CachesSmart on Caches (smartname collate nocase)",
+    "CREATE INDEX IF NOT EXISTS macro.LatLon_String on Caches (Latitude,Longitude)",
+    "CREATE INDEX IF NOT EXISTS macro.CacheImagesI1 on CacheImages (iCode)",
+    "CREATE INDEX IF NOT EXISTS macro.LogImagesI1 on LogImages (iCode,iLogId)",
 }
 
 -- ── OpenSAK → GSAK values ───────────────────────────────────────────────────
@@ -162,10 +201,11 @@ local CACHE_TYPE = [[CASE c.cache_type
 
 -- GSAK's containers are OpenSAK's, except for caches without one: the GSAK
 -- importer turns GSAK's "Virtual" (virtual and webcam caches) and
--- "Unknown" (the rest, mostly EarthCaches) into "Not chosen".
+-- "Unknown" (the rest, mostly EarthCaches) into "Not chosen". Lab caches
+-- are "Virtual" in GSAK too.
 local CONTAINER = [[CASE
     WHEN COALESCE(c.container, '') IN ('', 'Not chosen') THEN
-        CASE WHEN c.cache_type IN ('Virtual Cache', 'Webcam Cache') THEN 'Virtual' ELSE 'Unknown' END
+        CASE WHEN c.cache_type IN ('Virtual Cache', 'Webcam Cache', 'Lab Cache') THEN 'Virtual' ELSE 'Unknown' END
     ELSE c.container END]]
 
 -- A corrected cache: its user note has both corrected coordinates.
@@ -199,11 +239,11 @@ end
 local function select_caches()
     sql("CREATE TEMP TABLE IF NOT EXISTS gcd_sel (id INTEGER PRIMARY KEY)")
     sql("DELETE FROM temp.gcd_sel")
-    if not ONLY_ACTIVE_FILTER then
+    if CODES == nil and not ONLY_ACTIVE_FILTER then
         sql("INSERT INTO temp.gcd_sel (id) SELECT id FROM main.caches")
         return
     end
-    local codes = opensak.codes()
+    local codes = CODES or opensak.codes()
     local chunk = 500
     for first = 1, #codes, chunk do
         local params, marks = {}, {}
@@ -222,8 +262,8 @@ end
 local RANGE = "s.id BETWEEN :lo AND :hi"
 
 local STATEMENTS = {
-    -- Caches
-    [[INSERT INTO macro.Caches (
+    -- Caches (with append, a cache an earlier call wrote is kept)
+    [[INSERT OR IGNORE INTO macro.Caches (
         Code, Name, PlacedBy, Archived, CacheType, Changed, Container,
         County, Country, State, Difficulty, Terrain,
         DNF, DNFDate, Found, FoundByMeDate, FTF, FoundCount,
@@ -358,6 +398,26 @@ STATEMENTS[#STATEMENTS + 1] = [[
     INSERT OR IGNORE INTO macro.WayMemo (cParent, cCode, cComment, cUrl)
     SELECT parent, gsak_code, COALESCE(comment, ''), COALESCE(url, '') FROM (]] .. WP_ROWS .. ")"
 
+-- Distance, Degrees, Bearing from the centre point (:lat, :lon) to the
+-- written position. Only rows not done yet (Bearing ''), so an append
+-- leaves the earlier calls' rows alone. OpenSAK's GSAK SQL functions
+-- (great circle, R = 6371 km); a cache on the centre point itself has no
+-- bearing (NULL), it gets 0 / N.
+local DISTANCE_SQL = {
+    [[UPDATE macro.Caches SET
+        Distance = round(g_Distance(:lat, :lon, Latitude, Longitude, 'K'), 2),
+        Degrees  = round(COALESCE(g_Bearing2(:lat, :lon, Latitude, Longitude, 'G'), 0), 1),
+        Bearing  = COALESCE(g_Bearing1(:lat, :lon, Latitude, Longitude, 'G'), 'N')
+    WHERE Bearing = '']],
+}
+
+-- OpenSAK's active centre point, the one its distances are measured from.
+local function center_point()
+    local c = opensak.center()
+    local lat, lon = c and tonumber(c.lat), c and tonumber(c.lon)
+    if lat and lon then return lat, lon end
+end
+
 -- ── Run ─────────────────────────────────────────────────────────────────────
 
 local started = os.time()
@@ -369,67 +429,91 @@ if folder_of(path) ~= opensak.temp_dir():gsub("\\", "/"):lower() then
           .. "to keep it out of the macros folder)")
 end
 
--- Replace what an earlier run left.
-for i = #TABLES, 1, -1 do
-    sql("DROP TABLE IF EXISTS macro." .. TABLES[i][1])
+local function count(t) return scalar("SELECT COUNT(*) FROM macro." .. t) end
+
+-- Replace what an earlier run left - unless appending to tables that are there.
+local have_tables = pcall(scalar, "SELECT COUNT(*) FROM macro.Caches")
+if not (APPEND and have_tables) then
+    for i = #TABLES, 1, -1 do
+        sql("DROP TABLE IF EXISTS macro." .. TABLES[i][1])
+    end
+    for _, t in ipairs(TABLES) do
+        sql("CREATE TABLE macro." .. t[1] .. " " .. t[2])
+    end
+    for _, q in ipairs(UNIQUE_INDEXES) do sql(q) end
+    sql("PRAGMA macro.user_version = " .. GSAK_USER_VERSION)
 end
-for _, t in ipairs(TABLES) do
-    sql("CREATE TABLE macro." .. t[1] .. " " .. t[2])
+local caches_before = count("Caches")
+
+-- What a calling macro gets back.
+local function result(selected, cancelled)
+    local caches = count("Caches")
+    return { path = path, selected = selected, written = caches - caches_before,
+             caches = caches, cancelled = cancelled }
 end
-for _, q in ipairs(UNIQUE_INDEXES) do sql(q) end
-sql("PRAGMA macro.user_version = " .. GSAK_USER_VERSION)
 
 select_caches()
 local total = scalar("SELECT COUNT(*) FROM temp.gcd_sel") or 0
-if total == 0 then
-    print("No caches to export.")
-    return
-end
-local lo_id = scalar("SELECT MIN(id) FROM temp.gcd_sel")
-local hi_id = scalar("SELECT MAX(id) FROM temp.gcd_sel")
-
--- Batches of BATCH ids each (ids can have gaps, so a batch may hold fewer).
-local steps = math.floor((hi_id - lo_id) / BATCH) + 1
-local p = opensak.progress("Export to GCDroid", steps)
 local cancelled = false
-local step = 0
-for lo = lo_id, hi_id, BATCH do
-    step = step + 1
-    if not p:update(step, ("caches %d of %d"):format(math.min(step * BATCH, total), total)) then
-        cancelled = true
-        break
-    end
-    local params = { lo = lo, hi = lo + BATCH - 1, max_logs = MAX_LOGS_PER_CACHE }
-    for _, q in ipairs(STATEMENTS) do
-        -- Each statement uses only the names it has.
-        local used = {}
-        for name in pairs(params) do
-            if q:find(":" .. name, 1, true) then used[name] = params[name] end
-        end
-        sql(q, used)
-    end
-end
-p:close()
+if total == 0 then
+    -- Nothing to write, but the rest still runs: post_sql, the indexes and
+    -- the report, so the file has GSAK's full layout.
+    print("No caches to export.")
+else
+    local lo_id = scalar("SELECT MIN(id) FROM temp.gcd_sel")
+    local hi_id = scalar("SELECT MAX(id) FROM temp.gcd_sel")
 
+    -- Batches of BATCH ids each (ids can have gaps, so a batch may hold fewer).
+    local steps = math.floor((hi_id - lo_id) / BATCH) + 1
+    local p = opensak.progress("Export to GCDroid", steps)
+    local step = 0
+    for lo = lo_id, hi_id, BATCH do
+        step = step + 1
+        if not p:update(step, ("caches %d of %d"):format(math.min(step * BATCH, total), total)) then
+            cancelled = true
+            break
+        end
+        local params = { lo = lo, hi = lo + BATCH - 1, max_logs = MAX_LOGS_PER_CACHE }
+        for _, q in ipairs(STATEMENTS) do
+            -- Each statement uses only the names it has.
+            local used = {}
+            for name in pairs(params) do
+                if q:find(":" .. name, 1, true) then used[name] = params[name] end
+            end
+            sql(q, used)
+        end
+    end
+    p:close()
+end
+
+if not cancelled then
+    local center_lat, center_lon = center_point()
+    if center_lat then
+        for _, q in ipairs(DISTANCE_SQL) do sql(q, { lat = center_lat, lon = center_lon }) end
+    else
+        print("Note: no centre point - Distance/Bearing left empty.")
+    end
+    for _, q in ipairs(POST_SQL) do sql(q) end
+end
 for _, q in ipairs(OTHER_INDEXES) do sql(q) end
 sql("DROP TABLE IF EXISTS temp.gcd_sel")
 
 if cancelled then
     print("Cancelled: " .. path .. " is incomplete, run the macro again.")
-    return
+    return result(total, true)
 end
 
 -- ── Report ──────────────────────────────────────────────────────────────────
 
-local function count(t) return scalar("SELECT COUNT(*) FROM macro." .. t) end
 print(("Exported to %s in %d s:"):format(path, os.time() - started))
 for _, t in ipairs({ "Caches", "CacheMemo", "Corrected", "Attributes", "Logs", "LogMemo", "Waypoints", "WayMemo" }) do
     print(("  %-10s %8d"):format(t, count(t)))
 end
-if count("Caches") ~= total then
+if not APPEND and count("Caches") ~= total then
     print(("Warning: %d caches selected, %d written."):format(total, count("Caches")))
 end
 if count("Logs") ~= count("LogMemo") or count("Waypoints") ~= count("WayMemo") then
     print("Warning: Logs/LogMemo or Waypoints/WayMemo row counts differ.")
 end
 print("Copy " .. path .. " into a database folder of GCDroid (or let GCDroid merge it).")
+return result(total, false)
