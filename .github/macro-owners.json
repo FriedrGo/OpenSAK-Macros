@@ -1,5 +1,6 @@
 {
   "ask-ai-earthcache": ["AgreeDK"], 
+  "attribute-find-calendar": ["AgreeDK"],
   "check-user-sort-incremental": ["ianwok"],
   "filter-available-and-solved": ["dstein766"],
   "fix-owner-ids": ["ianwok"],
