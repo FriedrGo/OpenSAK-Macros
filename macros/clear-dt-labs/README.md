@@ -15,7 +15,7 @@ be restored to 1/1 and this macro will need running again.
 
 ## What it needs
 
-- OpenSAK with macro API version 4 or newer
+- OpenSAK with macro API version 3 or newer
 - Permissions: write
 
 ## How to use it
@@ -27,4 +27,5 @@ be restored to 1/1 and this macro will need running again.
 
 ## Changes
 
+- 1.1 — minor changes following review
 - 1.0 — first version
