@@ -1,10 +1,18 @@
+-- OpenSAK Macro
 -- Name: Jasmer Challenge
 -- Author: HJGT
--- Version: 1.4
--- Description: Filters a database to caches placed in months you have not yet found a cache for, based on a second database with your finds.
+-- Version: 1.5
 -- Requires-API: 3
+-- Description: Filters a database to caches placed in months you have not yet found a cache for, based on a second database with your finds.
 -- Permissions: none
+-- Headless: no
+--
+-- Usage: Choose a database containing all candidate caches (A), a database
+-- containing your finds (B), and the first month to include. The macro marks
+-- a month covered when Database B has at least one found cache placed in it,
+-- then filters Database A to caches from uncovered months.
 
+-- Check optional cache-table columns before adding their filters to a query.
 local function has_column(list, name)
   for _, c in ipairs(list) do
     local n = type(c) == "table" and (c.name or c[1]) or c
@@ -13,15 +21,8 @@ local function has_column(list, name)
   return false
 end
 
-local function first_column(list, names)
-  for _, n in ipairs(names) do
-    if has_column(list, n) then return n end
-  end
-  return nil
-end
-
--- Database names for the dropdowns (works whether databases() returns
--- plain names or tables with a name field)
+-- Normalize database entries for the form; the API may return names or
+-- tables containing a name.
 local names = {}
 for _, d in ipairs(opensak.databases()) do
   names[#names + 1] = type(d) == "table" and (d.name or d[1]) or d
@@ -31,7 +32,8 @@ if #names < 2 then
   return
 end
 
--- Default for the "found" dropdown: a database with "found" in its name
+-- Suggest a finds database by name when possible; otherwise use the second
+-- database, and keep the two defaults distinct.
 local default_found = names[2]
 for _, n in ipairs(names) do
   if n:lower():find("found", 1, true) then default_found = n break end
@@ -41,6 +43,8 @@ if default_all == default_found then default_all = names[2] end
 
 -- ---------------------------------------------------------------
 -- Choose databases and options
+-- A is the database to filter; B determines which placement months are
+-- already covered. The start month limits candidate caches in A.
 -- ---------------------------------------------------------------
 local values = opensak.form{
   title = "Jasmer Challenge",
@@ -57,6 +61,8 @@ local values = opensak.form{
 }
 if not values then return end  -- cancelled
 
+-- Read the user's choices and reject invalid database/month combinations
+-- before issuing any queries.
 local DB_ALL        = values.db_all
 local DB_FOUND      = values.db_found
 local START_MONTH   = values.start
@@ -76,21 +82,19 @@ end
 local current_month = os.date("%Y-%m")
 
 -- ---------------------------------------------------------------
--- The placed date column is looked up so the macro does not depend on one
--- exact column name. If none matches, run opensak.columns("caches") and
--- add the right name to the list below.
+-- Database tables for macros use hidden_date for the placed date. Read A's
+-- columns so optional filters below are only used when those fields exist.
+local placed = "hidden_date"
 local cols = opensak.columns("caches", { database = DB_ALL })
-local placed = first_column(cols, { "placed_date", "hidden", "hidden_date", "placed" })
-if not placed then
-  error("Could not find the placed date column in the caches table")
-end
 
--- Step 1: months already covered by your finds (Database B)
+-- Step 1: Find covered months in B. Only found caches count; DISTINCT makes
+-- each placement month appear once, and covered is used for fast membership
+-- checks when processing A.
 local covered = {}
 local n_covered = 0
 for _, r in ipairs(opensak.sql(
   "SELECT DISTINCT substr(" .. placed .. ", 1, 7) AS ym FROM caches " ..
-  "WHERE " .. placed .. " IS NOT NULL",
+  "WHERE " .. placed .. " IS NOT NULL AND found = 1",
   nil, { database = DB_FOUND })) do
   if r.ym then
     covered[r.ym] = true
@@ -98,7 +102,9 @@ for _, r in ipairs(opensak.sql(
   end
 end
 
--- Step 2: candidates in Database A (not found, not archived, in a missing month)
+-- Step 2: Query eligible caches in A. Always require a placement date on or
+-- after the requested start month; apply found/archive/availability filters
+-- only if those columns are present in A.
 local where = { placed .. " IS NOT NULL", "substr(" .. placed .. ", 1, 7) >= ?" }
 if has_column(cols, "found")     then where[#where + 1] = "found = 0" end
 if has_column(cols, "archived")  then where[#where + 1] = "archived = 0" end
@@ -109,6 +115,9 @@ local rows = opensak.sql(
   table.concat(where, " AND ") .. " ORDER BY ym, " .. placed .. ", gc_code",
   { START_MONTH }, { database = DB_ALL })
 
+-- Keep candidates only from uncovered months. Since the query sorts by month
+-- and placement date, the first cache for a month is the earliest candidate.
+-- Track months with candidates separately for the summary message.
 local codes, seen, missing_with_cache = {}, {}, 0
 for _, r in ipairs(rows) do
   if r.ym and not covered[r.ym] then
@@ -122,6 +131,8 @@ for _, r in ipairs(rows) do
   end
 end
 
+-- Build the complete list of uncovered calendar months between the selected
+-- start month and the current month, including months with no candidate cache.
 local missing_months = {}
 local current_year, current_month_number = current_month:match("^(%d%d%d%d)%-(%d%d)$")
 local first_index = start_year * 12 + start_month - 1
@@ -136,7 +147,8 @@ for index = first_index, last_index do
 end
 local missing_month_text = #missing_months > 0 and table.concat(missing_months, ", ") or "None"
 
--- Step 3: show only those caches in Database A
+-- Step 3: Switch to A and apply the cache-code filter. If no eligible caches
+-- exist, report uncovered months without applying an empty filter.
 if opensak.database() ~= DB_ALL then
   opensak.switch_database(DB_ALL)
 end
@@ -149,6 +161,8 @@ end
 
 opensak.filter{ codes = codes }
 
+-- Summarize covered months, months that have candidates, all uncovered
+-- months in the requested date range, and the number of caches displayed.
 opensak.message(string.format(
   "Months covered by %s: %d.\nMissing months with a cache in %s: %d.\nUncovered months from %s through %s: %s.\nCaches shown: %d.",
   DB_FOUND, n_covered, DB_ALL, missing_with_cache,
