@@ -1,9 +1,9 @@
 -- OpenSAK Macro
--- Name: clear-dt-labs
+-- Name: Clear D/T ratings of lab caches
 -- Author: Ian Cole
--- Version: 1.0
--- Requires-API: 4
--- Description: Clears the D/T ratings of lab caches within the current database
+-- Version: 1.1
+-- Requires-API: 3
+-- Description: Clears the D/T ratings of lab caches within the current filter
 -- Permissions: write
 
 -- This macro clears the difficulty and terrain ratings of all Lab caches in the current filter
@@ -16,7 +16,7 @@ local count = opensak.transaction(function()
     for c in opensak.caches{ fields = {"type", "difficulty", "terrain"} } do        
         -- Look for Lab caches with at least one of difficulty and terrain set and when
         -- found remove both difficulty and terrain
-        if c.type == "Lab Cache" and (c.difficulty ~= NULL or c.terrain ~= NULL) then
+        if c.type == "Lab Cache" and (c.difficulty or c.terrain) then
             opensak.update(c.code, {difficulty = false, terrain = false})           
             count = count + 1
         end
