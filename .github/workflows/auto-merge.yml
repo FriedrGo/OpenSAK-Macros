@@ -119,12 +119,35 @@ jobs:
         if: steps.decide.outputs.eligible == 'true'
         env:
           MERGE_TOKEN: ${{ steps.app-token.outputs.token }}
+        # GitHub only turns auto-merge on while there is something to wait
+        # for. When the required checks ("Check macro", "Test checker") have
+        # already finished before this step, the pull request is "clean" or
+        # "unstable" (this job's own check is still running) and GitHub
+        # refuses. Then nothing is left to wait for: merge now, if every
+        # required check passed, and only the commits that were checked.
         run: |
-          if [ -n "$MERGE_TOKEN" ]; then
-            GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR" --auto --merge
-          else
+          token="$MERGE_TOKEN"
+          if [ -z "$token" ]; then
             echo "::warning::AUTO_MERGE_APP_CLIENT_ID is not set, so auto-merge is turned on with github.token. The merge won't run the Index workflow; run it by hand afterwards (gh workflow run index.yml)."
-            gh pr merge "$PR" --auto --merge
+            token="$GH_TOKEN"
+          fi
+          if ! out=$(GH_TOKEN="$token" gh pr merge "$PR" --auto --merge 2>&1); then
+            echo "$out"
+            case "$out" in
+              *"clean status"*|*"unstable status"*)
+                status=0
+                GH_TOKEN="$token" gh pr checks "$PR" --required || status=$?
+                if [ "$status" -ne 0 ]; then
+                  echo "::error::Auto-merge could not be turned on, and the required checks have not all passed (gh pr checks exit code $status)."
+                  exit 1
+                fi
+                echo "The required checks have already passed: merging now."
+                GH_TOKEN="$token" gh pr merge "$PR" --merge --match-head-commit "$HEAD_SHA"
+                ;;
+              *)
+                exit 1
+                ;;
+            esac
           fi
           gh pr edit "$PR" --add-label "auto-merge"
           gh pr edit "$PR" --remove-label "needs review" || true
