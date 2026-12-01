@@ -12,10 +12,7 @@ Filters one database down to the caches you still need for a Jasmer challenge
 
 By default it shows only the first (oldest) candidate per missing month.
 Untick the checkbox in the form to see all candidates.
-The results include a year-by-month grid showing only years with at least one
-missing month, in ascending order, with months 1 through 12 as columns. `M`
-means missing, `C` means covered, and `-` means the month is outside the
-selected date range.
+The results include a year-by-month list of the months that are not covered by the filter. 
 
 ## Using it
 
