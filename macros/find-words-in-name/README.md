@@ -1,118 +1,106 @@
-# FindWordsinName
+# find-words-in-name
 
-**Author:** GeePa
+**Author:** GeePa[cite: 1, 2]
 
-**Version:** 1.0
+**Version:** 1.1[cite: 1]
 
-**Requires-API:** 4
+**Requires-API:** 4[cite: 1, 2]
 
-**Permissions:** `write`, `open`
+**Permissions:** `write`, `open`[cite: 1, 2]
 
 ## Overview
 
-**FindWordsinName** is an OpenSAK Lua macro designed to help geocachers find specific words or substrings within cache names across their database. It flags matching caches in OpenSAK and generates an interactive, sortable HTML report listing all matched geocaches along with their codes, names, owners, and log dates.
+**find-words-in-name** is an OpenSAK Lua macro designed to help geocachers find specific words or substrings within cache names[cite: 1, 2]. It clears existing macro flags, flags matching caches in OpenSAK, filters to those matches, and generates an interactive, sortable HTML report listing matched geocaches along with their codes, names, owners, and found dates[cite: 1, 2].
 
-This macro is particularly useful for completing name-based challenge caches (such as finding caches with colors, animals, or specific words in their titles) or organizing geocaching data based on naming patterns.
+This macro is particularly useful for completing name-based challenge caches (such as finding caches with specific words or substrings in their titles) or organizing geocaching data based on naming patterns[cite: 1, 2].
 
 ## Technical Specifications & Header
 
-The macro contains the following standard OpenSAK header declarations:
+The macro contains the following OpenSAK header declarations[cite: 1, 2]:
 
-| Header Key | Value | Description | 
-| ----- | ----- | ----- | 
-| `Name` | `FindWordsinName` | Human-readable name of the macro | 
-| `Author` | `GeePa` | Macro author | 
-| `Version` | `1.0` | Macro version number | 
-| `Requires-API` | `4` | Required OpenSAK API version (`opensak.api_version()`) | 
-| `Description` | `Find words in cache name` | One-line summary of macro function | 
-| `Permissions` | `write, open` | Declares database writing (flag updates) and opening HTML files in default app | 
+| Header Key | Value | Description |
+| ----- | ----- | ----- |
+| `Name` | `Find Words In Name`[cite: 1] | Human-readable name of the macro[cite: 2] |
+| `Author` | `GeePa`[cite: 1, 2] | Macro author[cite: 2] |
+| `Version` | `1.1`[cite: 1] | Macro version number[cite: 2] |
+| `Requires-API` | `4`[cite: 1, 2] | Required OpenSAK API version[cite: 2] |
+| `Description` | `Find words in cache names`[cite: 1] | One-line summary of macro function[cite: 2] |
+| `Permissions` | `write, open`[cite: 1, 2] | Declares database writing (flag updates) and opening HTML files[cite: 2] |
 
 ### Required Permissions Explained
 
-* **`write`**: Modifies data in the active OpenSAK database by setting and clearing `macro_flag` values on caches.
+* **`write`**: Clears existing macro flags, sets `macro_flag` on matching caches, and writes the generated HTML report to the temporary directory[cite: 1, 2].
 
-* **`open`**: Opens the generated HTML report file (`FindWordsinName.html`) using the system's default browser via `opensak.open()`.
+* **`open`**: Opens the generated HTML report file (`find-words-in-Name.html`) using `opensak.open()`[cite: 1, 2].
 
 ## Installation & File Structure
 
-To include this macro in a repository or manual OpenSAK installation, use the CamelCase folder and file naming structure:
+To include this macro in a repository or OpenSAK installation, use the following folder and file layout[cite: 2]:
 
-```
+```text
 macros/
-└── FindWordsinName/
-    ├── FindWordsinName.lua   ← Main macro script file
+└── find-words-in-name/
+    ├── find-words-in-name.lua   ← Main macro script file
     └── README.md             ← User guide / documentation
-```
+```[cite: 2]
 
-* The primary folder matches the macro name (`FindWordsinName`).
-* The primary `.lua` file matches the folder name (`FindWordsinName.lua`).
+* The macro folder is `find-words-in-name`[cite: 2].
+* The Lua script file is `find-words-in-name.lua`[cite: 1, 2].
 
 ## How to Use
 
 ### 1. Set Your Database Filter (Optional)
 
-* **Search Entire Database:** Clear all active filters in OpenSAK before running the macro.
+* **Search Entire Database:** Clear active filters in OpenSAK before running the macro[cite: 1, 2].
 
-* **Search Subset:** Apply your desired filter *before* running the macro. The macro respects your active filter and only searches within the visible dataset.
+* **Search Subset:** Apply a filter before running the macro; it searches within the currently available cache set[cite: 1, 2].
 
 ### 2. Run the Macro
 
-* Press **F5** in OpenSAK to execute the macro.
-
-* Press **F1** at any point while editing to open the OpenSAK API reference.
+* Execute the macro in OpenSAK to open the **Find a Word in Cache Name** dialog (previous form entries are remembered)[cite: 1].
 
 ### 3. Configure Search Options
 
-When launched, the dialog presents several options:
-
 #### A. Search Mode (Stand Alone vs. Embedded)
 
-* **Stand Alone:** Matches exact word boundaries using regex boundary tokens (`\b`).
+* **Stand Alone (Default):** Matches word boundaries using regex boundary tokens (`\b`)[cite: 1, 2].
+  * *Example:* Searching for `Red` matches **Red River**, but not **Fred** or **Redwood**[cite: 1, 2].
 
-  * *Example:* Searching for `Red` matches **"Red River"**, but skips **"Fred"** or **"Redwood"**.
-
-* **Embedded:** Matches substrings anywhere inside the cache name.
-
-  * *Example:* Searching for `Red` matches **"Red"**, **"Fred"**, and **"Redwood"**.
+* **Embedded:** Matches substrings anywhere inside the cache name[cite: 1, 2].
+  * *Example:* Searching for `Red` matches **Red**, **Fred**, and **Redwood**[cite: 1, 2].
 
 #### B. Display Title
 
-Enter a custom title for your report (e.g., `Color Challenge Caches`). This title appears in the header of your generated HTML report along with a timestamp.
+Enter a title for the report (for example, a challenge cache name)[cite: 1]. It appears in the HTML report header alongside a timestamp[cite: 1, 2].
 
 #### C. Search Keywords
 
-Enter target words separated by commas (`,`).
+Enter one or more words separated by commas (`,`)[cite: 1, 2]. At least one non-whitespace keyword is required[cite: 1].
 
-* *Example:* `Red, Blue, Green`
+* *Example:* `Red, Blue, Green`[cite: 2]
 
-* Spaces following commas are stripped automatically, and searches are case-insensitive (`(?i)`).
+* Leading and trailing spaces around each comma-separated term are trimmed automatically, regex special characters are escaped, and matching is case-insensitive (`(?i)`)[cite: 1, 2].
 
 ## Interface Controls
 
-| Control / Button | Function | 
-| ----- | ----- | 
-| **OK** | Executes search query, updates database `macro_flag` values, and opens HTML report. | 
-| **Clear** | Clears the text input field for search terms. | 
-| **Cancel** | Exits macro execution with a message without altering database flags or files. | 
+| Control / Button | Function |
+| ----- | ----- |
+| **OK** | Validates input, clears existing macro flags, runs the search, flags matches, filters to matches, and opens the HTML report[cite: 1, 2]. |
+| **Clear** | Clears the search keywords text field[cite: 1, 2]. |
+| **Cancel** | Displays `"Macro Cancelled"` and exits without running the search[cite: 1, 2]. |
 
 ## Output and Results
 
-If matches are found:
+If matches are found[cite: 1, 2]:
 
-1. Matching caches in OpenSAK have their `macro_flag` updated to `true`.
+1. Matching caches have `macro_flag` set to `true`[cite: 1, 2].
+2. OpenSAK filters to `macro_flag = true`[cite: 1, 2].
+3. An HTML report (`find-words-in-Name.html` in the temp directory) opens with columns for[cite: 1, 2]:
+   * **Code:** Geocache code (`gc_code`)[cite: 1, 2].
+   * **Name:** Geocache name (`name`)[cite: 1, 2].
+   * **Owner:** Cache owner (`owner_name`)[cite: 1, 2].
+   * **Found:** Found date (`date(found_date)`)[cite: 1, 2].
 
-2. OpenSAK applies an internal filter (`macro_flag = true`).
+> **Interactive Sorting:** Click any column header in the report to sort rows (including alphanumeric, numeric, and date sorting via the embedded `sorttable` script)[cite: 1, 2].
 
-3. An interactive HTML table (`FindWordsinName.html`) opens in your browser featuring:
-
-   * **Code:** Geocaching code (GC Code).
-
-   * **Name:** Geocache name.
-
-   * **Owner:** Cache owner name.
-
-   * **Found:** Date logged as found.
-
-> **Interactive Sorting:** You can click any column header in the browser view to dynamically sort results alphanumerically or by date.
-
-If no matches are found, a popup message displays: *"Sorry, no matches found."*
+If no matches are found, a message displays: `"Sorry, no matches found."`[cite: 1, 2]
