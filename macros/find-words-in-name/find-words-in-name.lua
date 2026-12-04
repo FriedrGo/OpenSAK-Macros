@@ -1,7 +1,7 @@
 -- OpenSAK Macro
 -- Name: Find Words In Name
 -- Author: GeePa
--- Version: 1.1
+-- Version: 1.2
 -- Requires-API: 4
 -- Description: Find words in cache names
 -- Permissions: write, open
@@ -543,7 +543,9 @@ local function opensak_html_table_to_gsak_html(opensak_html, title)
     ]==]
 
     local gsak_html
-    htmlheader = string.gsub(htmlheader, "~~~~~~~~~~", opensak.html.escape(title) .. "</b> -> ".. os.date("%Y-%m-%d %I:%M %p"))
+    title = opensak.html.escape(title)
+    title = title:gsub("%%","%%%%") --Fix issue that gsub doesn't handle a % sign in the string being substituted in.
+    htmlheader = string.gsub(htmlheader, "~~~~~~~~~~", title .. "</b> -> ".. os.date("%Y-%m-%d %I:%M %p"))
     gsak_html = string.gsub(opensak_html,"<div class=\"table\"><table><thead><tr><th>Code</th><th>Name</th><th>Owner</th><th>Found</th></tr></thead><tbody>","")
     gsak_html = string.gsub(gsak_html,"</tbody></table></div>","")
     gsak_html = string.gsub(gsak_html,"<tr>","<tr class=\"rows\">")
@@ -687,26 +689,23 @@ for w in values.Data:gmatch("[^,]+") do
 end
 
 if #words == 0 then
-    opensak.message("No wrods found to search for")
+    opensak.message("No words found to search for")
     opensak.exit(1)
 end
 
 local alt = table.concat(words, "|")
 local Data
 if values.StandAlone == "Stand Alone" then
-    Data = "(?i)\b(" .. alt .. ")\b"
+    Data = "(?i)\\b(" .. alt .. ")\\b"
 else
     Data = "(?i)(" .. alt .. ")"
 end
-
-Data = "(?i)" .. Data -- make the search case insensitive since GSAK's Regex engin is case insensitive by default
 
 local count = opensak.transaction(function()
     local found_count=0
     local checked_count=0
     local p = opensak.progress("Checking for words in caches", numcodes)
     for c in caches do
-        --if cnt==0 then opensak.log(dump(c,3)) end --<-- test dumping a Lua table
         checked_count = checked_count + 1
         if not p:update(checked_count, c.code .. ": " .. c.name) then 
             break 
@@ -721,7 +720,7 @@ end)
 
 if count>0 then
     local n = opensak.filter{macro_flag = true}
-opensak.log(n)
+
     local rows = opensak.sql(
       "Select gc_code,name,owner_name,date(found_date) as fnd from caches where macro_flag=true")
 
