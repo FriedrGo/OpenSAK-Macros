@@ -1,11 +1,11 @@
 {
-  "ask-ai-earthcache": ["AgreeDK"], 
+  "ask-ai-earthcache": ["AgreeDK"],
   "attribute-find-calendar": ["AgreeDK"],
   "check-user-sort-incremental": ["ianwok"],
   "clear-dt-labs": ["ianwok"],
   "find-parking": ["AgreeDK"],
-  "find-words-in-name": ["GeePa67"],
   "filter-available-and-solved": ["dstein766"],
+  "find-words-in-name": ["GeePa67"],
   "fix-owner-ids": ["ianwok"],
   "gcdroid-export": ["nagisml"],
   "gdak-export": ["nagisml"],
@@ -14,6 +14,6 @@
   "roadsheet": ["dstein766"],
   "set-owner-id": ["ianwok"],
   "translate-hints": ["AgreeDK"],
-  "update-elevation-current": ["AgreeDK"], 
+  "update-elevation-current": ["AgreeDK"],
   "update-location-current": ["AgreeDK"]
 }
