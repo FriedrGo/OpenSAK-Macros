@@ -10,5 +10,4 @@
 -- e.g. find-easy-traditionals/find-easy-traditionals.lua), fill in the
 -- header above, and replace the code below with your own.
 
-local caches = opensak.get_caches()
-opensak.show_message("The active database has " .. #caches .. " caches.")
+opensak.message(opensak.count() .. " caches are shown in " .. opensak.database() .. ".")
