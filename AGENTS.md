@@ -115,8 +115,9 @@ clearly asks for something else.
 - **Exact names.** Cache types, waypoint types, log types and containers
   have fixed spellings (api.md, *Cache fields* and
   `opensak.waypoint_types()` / `opensak.cache_types()`). Don't guess: e.g.
-  parking is `Parking Area` *or* `Parking`, so match both. Match waypoints on
-  their type, not their prefix.
+  parking is `Parking Area` (the Groundspeak type) *or* `Parking` (OpenSAK's
+  type for the `PG` prefix, so imported waypoints can have it), so match both.
+  Match waypoints on their type, not their prefix.
 - **`opensak.filter{}` returns 0 and leaves the list unchanged** when nothing
   matches (`restore_filter()` and `filter_profile()` too). Check the return
   value; `opensak.count()` afterwards would count the old list.
