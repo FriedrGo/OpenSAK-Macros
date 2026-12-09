@@ -1,7 +1,14 @@
 # Spec: OpenSAK macro "Increment User_sort (current cache)"
 
-Write an OpenSAK Lua macro that follows this spec exactly. The output is a
-single file, `increment-usersort-current.lua`, valid Lua 5.4.
+Write an OpenSAK Lua macro that follows this spec exactly. The output is two
+files: `increment-usersort-current.lua`, valid Lua 5.4, and
+`README-increment-usersort-current.md`, which describes the macro for its users (see
+"README").
+
+If one of these files already exists, change it as little as possible: make
+only the changes this spec requires and keep everything else as it is
+(wording, order, formatting, comments). Do not rewrite or reformat parts that
+already meet the spec.
 
 ## Goal
 
@@ -20,8 +27,9 @@ The file starts with exactly these comment lines (the OpenSAK macro header):
 -- Author: FriedrGo
 -- Version: 0.1
 -- Requires-API: 3
--- Description: Increments the highest number of usersort and puts it in the current cache
+-- Description: Gives the selected cache the next free user_sort number (highest in the database + increment -default 1-).
 -- Permissions: write
+-- Headless: no 
 ```
 
 Then an empty comment line (`--`) and a short "How it works" comment
@@ -46,13 +54,8 @@ At the top, in a "Settings you can change" section:
    `opensak.message(text, TITLE)` and stop (`return`).
 2. **Get the selected cache** with `opensak.current()`. If it returns `nil`,
    show `"Select a cache in the list first."` and stop.
-3. **Find the highest `user_sort` in the whole database**, not only in the
-   caches the active filter shows:
-   - Iterate `opensak.caches{ all = true, fields = { "user_sort" } }`.
-     `all = true` means every cache of the active database, whatever the
-     filter shows; `fields` loads only `user_sort`.
-   - Start from `0`. Only count values where `type(cs.user_sort) == "number"`;
-     empty (`nil`) values are skipped.
+3. **Find the highest `user_sort` in the whole database**, by SQL:
+   - `opensak.sql("SELECT MAX(user_sort) AS m FROM caches WHERE parent_gc_code IS NULL")`
    - Do not change the user's filter or sort order.
 4. **Compute** `new_user_sort = max_user_sort + INCREMENT`. If no cache has a
    number yet, the result is `INCREMENT` (i.e. `1`).
