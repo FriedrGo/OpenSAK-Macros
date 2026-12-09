@@ -5,14 +5,16 @@
 -- Requires-API: 3
 -- Description: Renumbers the user_sort field of the chosen caches in the chosen order
 -- Permissions: write
+-- Headless: no
 --
 -- How it works
 --   1. Asks which caches to renumber (active filter, whole database, or only
 --      caches that already have a user_sort), in which order (current
 --      user_sort, list order, or find date), the start number and the step.
 --   2. Collects those caches and sorts them in the chosen order.
---   3. Gives them start, start + step, start + 2*step, ... and writes only
---      the caches whose user_sort actually changes.
+--   3. Gives them start, start + step, start + 2*step, ... and, after a
+--      Yes/No confirmation, writes only the caches whose user_sort actually
+--      changes.
 --   4. Reports how many caches were changed.
 
 ---------------------------------------------------------------------
@@ -163,20 +165,39 @@ end   -- ORDER_GRID: not sorted, the list already has the grid order
 -- 5. Number and write
 ---------------------------------------------------------------------
 -- The first cache gets start, each next one the previous number plus step.
+-- The new numbers are worked out first, so the user can be asked before
+-- anything is written.
 
-local changed = 0   -- number of caches written, for the report
+local last = start + (#list - 1) * step   -- number of the last cache
 
--- Gives every cache of the list its new number and writes it.
--- No parameters and no return value; counts the writes in `changed`.
+-- The caches whose number changes, each as { code = ..., n = new number }.
+-- Write only real changes: it is faster, and caches that already have the
+-- right number keep their "last changed" date.
+local todo = {}
+for i, c in ipairs(list) do
+  local n = start + (i - 1) * step
+  if c.user_sort ~= n then
+    todo[#todo + 1] = { code = c.code, n = n }
+  end
+end
+
+-- Nothing to write, so there is nothing to confirm either.
+if #todo == 0 then
+  opensak.message(string.format("All %d caches already had these numbers.", #list), TITLE)
+  return
+end
+
+-- Last chance to stop: there is no undo once the numbers are written.
+if not opensak.confirm(string.format("Renumber %d of %d caches (%d–%d)?",
+    #todo, #list, start, last)) then
+  return
+end
+
+-- Writes the new number of every cache in `todo`.
+-- No parameters and no return value.
 local function write_all()
-  for i, c in ipairs(list) do
-    local n = start + (i - 1) * step
-    -- Write only real changes: it is faster, and caches that already have
-    -- the right number keep their "last changed" date.
-    if c.user_sort ~= n then
-      opensak.update(c.code, { user_sort = n })
-      changed = changed + 1
-    end
+  for _, t in ipairs(todo) do
+    opensak.update(t.code, { user_sort = t.n })
   end
 end
 
@@ -191,12 +212,8 @@ end
 -- 6. Report
 ---------------------------------------------------------------------
 -- Tell the user what happened: how many caches changed and which range of
--- numbers the chosen caches have now.
+-- numbers the chosen caches have now. (The "nothing changed" case was
+-- reported in step 5.)
 
-local last = start + (#list - 1) * step
-if changed == 0 then
-  opensak.message(string.format("All %d caches already had these numbers.", #list), TITLE)
-else
-  opensak.message(string.format("%d of %d caches renumbered (%d–%d).",
-    changed, #list, start, last), TITLE)
-end
+opensak.message(string.format("%d of %d caches renumbered (%d–%d).",
+  #todo, #list, start, last), TITLE)

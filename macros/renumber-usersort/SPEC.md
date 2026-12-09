@@ -30,6 +30,7 @@ The file starts with exactly these comment lines (the OpenSAK macro header):
 -- Requires-API: 3
 -- Description: Renumbers the user_sort field of the chosen caches in the chosen order
 -- Permissions: write
+-- Headless: no
 ```
 
 Then an empty comment line (`--`) and a short "How it works" comment
@@ -112,14 +113,22 @@ macro editor, or `docs/macros/api.md` in the OpenSAK repository.
      name in the API reference (the SQL column is `found_date`).
 5. **Assign numbers:** the first cache gets `start`, each next one the
    previous number plus `step`.
-6. **Write** with `opensak.update(c.code, { user_sort = n })`, but **only**
-   for caches whose `user_sort` actually changes. Count the writes.
-7. **Report** with one `opensak.message(…, TITLE)`:
+6. **Work out the changes** before writing anything: collect the caches
+   whose `user_sort` actually changes. If there are none, show
+   `"All <total> caches already had these numbers."` and stop without
+   asking.
+7. **Confirm** with `opensak.confirm(…)`:
+   `"Renumber <changed> of <total> caches (<first>–<last>)?"`, e.g.
+   `"Renumber 12 of 250 caches (1–250)?"` If the user answers No, stop
+   without changing anything.
+8. **Write** with `opensak.update(c.code, { user_sort = n })`, **only** for
+   the caches from step 6.
+9. **Report** with one `opensak.message(…, TITLE)`:
    `"<changed> of <total> caches renumbered (<first>–<last>)."`, e.g.
-   `"12 of 250 caches renumbered (1–250)."` If nothing changed:
-   `"All <total> caches already had these numbers."`
+   `"12 of 250 caches renumbered (1–250)."`
 
-There is no confirmation step. The macro writes straight after the form.
+The confirmation is the last chance to stop: there is no undo once the
+numbers are written.
 
 ## Style
 

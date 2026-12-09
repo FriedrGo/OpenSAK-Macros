@@ -32,9 +32,12 @@ Copy `renumber-usersort.lua` into OpenSAK's macros folder.
    | **Start at** | a whole number from 1 to 100000 | The number of the first cache. |
    | **Step** | a whole number from 1 to 100 | The gap between two numbers: e.g. 1 and 1 gives 1, 2, 3, …; 10 and 10 gives 10, 20, 30, … |
 
-4. Click OK. The macro writes the numbers straight away and tells you how
-   many caches changed. Caches that already had the right number are not
-   touched.
+4. Click OK. The macro asks whether to renumber the caches, e.g.
+   "Renumber 12 of 250 caches (1–250)?". Click **Yes** to write the numbers;
+   the macro then tells you how many caches changed. **No** stops without
+   changing anything. Caches that already had the right number are not
+   touched; if all of them already had it, the macro says so and asks
+   nothing.
 
 The form remembers your choices for the next run. Ties (same `user_sort` or
 same find date) are ordered by cache code, so running the macro twice gives
