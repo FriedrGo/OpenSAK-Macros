@@ -1,7 +1,7 @@
 -- OpenSAK Macro
 -- Name: Global Replace
 -- Author: FriedrGo
--- Version: 0.1
+-- Version: 1.0
 -- Requires-API: 4
 -- Description: Replaces, adds or clears the value of one field of many caches at once
 -- Permissions: write
@@ -22,6 +22,8 @@
 --      for a Yes/No confirmation.
 --   4. Writes only the caches whose value actually changes, in one
 --      transaction, and reports how many were changed.
+--   Steps 2 and 4 show a progress window. Cancel in it stops the macro and
+--   leaves every cache unchanged.
 
 ---------------------------------------------------------------------
 -- Settings you can change
@@ -33,46 +35,52 @@ local TITLE = "Global Replace"
 -- How many example changes ("old" → "new") the confirmation shows.
 local EXAMPLES = 3
 
+-- While reading caches and computing values, the progress window is updated
+-- once per this many caches. Updating it for every cache would slow down
+-- these quick steps; a smaller number makes Cancel react faster.
+local PROGRESS_EVERY = 20
+
 -- The built-in fields the user can choose, in form order.
 --   label: shown in the form's Field list
 --   key:   the cache field read and written with opensak.update
 --   index: only for user data: which of the four user data fields
 --   type:  "text" (when left out), "integer", "real", "date" or "boolean";
 --          decides how the value is shown as text and converted back
---   min, max, step: only for "real": the allowed values, e.g. 1 to 5 in
---          steps of 0.5 for Difficulty and Terrain
---   required: true for a field that must never be emptied. Name is one: a
---             cache must always have a name, and opensak.update cannot
---             clear `name` with false.
+--   min, max, step: only for "integer" and "real", each optional: the
+--          allowed values (min and max included), e.g. 1 to 5 in steps of
+--          0.5 for Difficulty and Terrain, or no negative User sort
+--   required: true for a text field that must never be emptied or hold only
+--             spaces. Name is one: a cache must always have a name, and
+--             opensak.update cannot clear `name` with false.
 -- Adding or removing an entry here is all it takes to offer another
 -- built-in field. Fields every import refreshes (Available, Archived,
 -- Premium, Favourite points, Find count) are left out on purpose: a change
 -- would not last. Custom fields are not listed here: they differ per
 -- database, so they are read when the macro runs (step 1).
 local FIELDS = {
+  { label = "Country",     key = "country" },
+  { label = "County",      key = "county" },
+  { label = "Difficulty",  key = "difficulty", type = "real", min = 1, max = 5, step = 0.5 },
+  { label = "DNF",         key = "dnf",        type = "boolean" },
+  { label = "DNF date",    key = "dnf_date",   type = "date" },
+  { label = "Elevation",   key = "elevation",  type = "real", min = -1000, max = 10000 },
+  { label = "Found",       key = "found",      type = "boolean" },
+  { label = "Found date",  key = "found_date", type = "date" },
+  { label = "FTF",         key = "ftf",        type = "boolean" },
+  { label = "Hidden date", key = "hidden",     type = "date" },
+  { label = "Locked",      key = "locked",     type = "boolean" },
+  { label = "Macro flag",  key = "macro_flag", type = "boolean" },
+  { label = "Macro sort",  key = "macro_sort" },
+  { label = "Name",        key = "name", required = true },
+  { label = "State",       key = "state" },
+  { label = "Terrain",     key = "terrain",    type = "real", min = 1, max = 5, step = 0.5 },
   { label = "User data 1", key = "user_data", index = 1 },
   { label = "User data 2", key = "user_data", index = 2 },
   { label = "User data 3", key = "user_data", index = 3 },
   { label = "User data 4", key = "user_data", index = 4 },
-  { label = "User note",   key = "note" },
-  { label = "Macro sort",  key = "macro_sort" },
-  { label = "Name",        key = "name", required = true },
-  { label = "Country",     key = "country" },
-  { label = "State",       key = "state" },
-  { label = "County",      key = "county" },
-  { label = "User sort",   key = "user_sort",  type = "integer" },
-  { label = "Difficulty",  key = "difficulty", type = "real", min = 1, max = 5, step = 0.5 },
-  { label = "Terrain",     key = "terrain",    type = "real", min = 1, max = 5, step = 0.5 },
-  { label = "Elevation",   key = "elevation",  type = "real" },
-  { label = "Hidden date", key = "hidden",     type = "date" },
-  { label = "Found date",  key = "found_date", type = "date" },
-  { label = "DNF date",    key = "dnf_date",   type = "date" },
   { label = "User flag",   key = "user_flag",  type = "boolean" },
-  { label = "Macro flag",  key = "macro_flag", type = "boolean" },
-  { label = "Locked",      key = "locked",     type = "boolean" },
-  { label = "Found",       key = "found",      type = "boolean" },
-  { label = "DNF",         key = "dnf",        type = "boolean" },
-  { label = "FTF",         key = "ftf",        type = "boolean" },
+  { label = "User note",   key = "note" },
+  { label = "User sort",   key = "user_sort",  type = "integer", min = 0 },
   { label = "Watch",       key = "watch",      type = "boolean" },
 }
 
@@ -89,6 +97,9 @@ local MODE_REGEX = "Replace text (regular expression)"
 local MODE_START = "Add at the start"
 local MODE_END   = "Add at the end"
 local MODE_CLEAR = "Clear the field"
+
+-- The message after Cancel in a progress window, the same for every step.
+local CANCELLED = "Cancelled. No caches were changed."
 
 -- Which of the fields find, replace and case each action uses. The form
 -- greys out the others, so it only asks for what the action needs.
@@ -115,11 +126,32 @@ local function fmt_number(n)
   return string.format("%.10g", n)
 end
 
--- Whether field *f* is a real with allowed values from min to max in steps.
---   f: an entry of the field list
+-- Whether number *n* is within the limits of field *f*.
+--   n: the number
+--   f: an entry of the field list; a limit it does not have is not checked
 --   returns: true or false
-local function has_limits(f)
-  return f.min ~= nil and f.max ~= nil and f.step ~= nil
+local function in_limits(n, f)
+  if f.min and n < f.min then return false end
+  if f.max and n > f.max then return false end
+  if f.step and ((n - (f.min or 0)) / f.step) % 1 ~= 0 then return false end
+  return true
+end
+
+-- The limits of field *f* in words, to put after "number".
+--   f: an entry of the field list
+--   returns: e.g. " from 1 to 5 in steps of 0.5", " of at least 0"; "" if
+--            the field has no limits
+local function limits_text(f)
+  local text = ""
+  if f.min and f.max then
+    text = string.format(" from %s to %s", fmt_number(f.min), fmt_number(f.max))
+  elseif f.min then
+    text = " of at least " .. fmt_number(f.min)
+  elseif f.max then
+    text = " of at most " .. fmt_number(f.max)
+  end
+  if f.step then text = text .. " in steps of " .. fmt_number(f.step) end
+  return text
 end
 
 -- The text form of a value, which every action works on.
@@ -146,11 +178,14 @@ end
 --   text: the new value as text
 --   f: an entry of the field list (built-in or custom)
 --   returns: the value to write (false clears a non-boolean field and means
---            "no" for a boolean), or nil if the text does not convert
+--            "no" for a boolean), or nil if the text does not convert or is
+--            outside the field's limits
 local function convert(text, f)
   local t = f.type or "text"
   if t == "text" then
     if text == "" then return false end
+    -- Only spaces is as good as empty for a field that must have a value.
+    if f.required and not text:find("%S") then return false end
     return text
   end
   local s = text:match("^%s*(.-)%s*$")   -- spaces around do not matter
@@ -171,11 +206,9 @@ local function convert(text, f)
   local n = tonumber(s)
   -- n ~= n catches NaN; infinity is no sensible field value either.
   if not n or n ~= n or n == math.huge or n == -math.huge then return nil end
+  if not in_limits(n, f) then return nil end
   if t == "integer" then
     return math.tointeger(n)   -- nil for a number with a fractional part
-  end
-  if has_limits(f) then
-    if n < f.min or n > f.max or ((n - f.min) / f.step) % 1 ~= 0 then return nil end
   end
   return n
 end
@@ -185,12 +218,13 @@ end
 --   returns: e.g. "a date like 2026-10-06"
 local function hint(f)
   local t = f.type or "text"
-  if t == "integer" then return "a whole number like 12" end
+  local limits = limits_text(f)
+  if t == "integer" then
+    if limits ~= "" then return "a whole number" .. limits end
+    return "a whole number like 12"
+  end
   if t == "real" then
-    if has_limits(f) then
-      return string.format("a number from %s to %s in steps of %s",
-        fmt_number(f.min), fmt_number(f.max), fmt_number(f.step))
-    end
+    if limits ~= "" then return "a number" .. limits end
     return "a number like 3.5"
   end
   if t == "date" then return "a date like 2026-10-06" end
@@ -202,14 +236,8 @@ end
 --   returns: e.g. "whole number", "date"
 local function kind(f)
   local t = f.type or "text"
-  if t == "integer" then return "whole number" end
-  if t == "real" then
-    if has_limits(f) then
-      return string.format("number from %s to %s in steps of %s",
-        fmt_number(f.min), fmt_number(f.max), fmt_number(f.step))
-    end
-    return "number"
-  end
+  if t == "integer" then return "whole number" .. limits_text(f) end
+  if t == "real" then return "number" .. limits_text(f) end
   if t == "date" then return "date" end
   return "yes/no value"
 end
@@ -323,7 +351,7 @@ local values = opensak.form{
     { type = "radio", id = "scope", label = "Which caches",
       options = { SCOPE_FILTER, SCOPE_SELECTED, SCOPE_ALL }, default = SCOPE_FILTER },
     { type = "choice", id = "field", label = "Field",
-      options = labels, default = FIELDS[1].label },
+      options = labels, default = "User data 1" },
     { type = "radio", id = "mode", label = "Action",
       options = { MODE_WHOLE, MODE_TEXT, MODE_REGEX, MODE_START, MODE_END, MODE_CLEAR },
       default = MODE_TEXT,
@@ -375,7 +403,10 @@ local values = opensak.form{
     if mode == MODE_WHOLE and chosen and convert(replace, chosen) == nil then
       return chosen.label .. " needs " .. hint(chosen) .. "."
     end
-    if mode == MODE_CLEAR and chosen and chosen.required then
+    -- A required field can be emptied by "Clear the field", or by writing
+    -- only spaces with "Replace the whole value".
+    if chosen and chosen.required and (mode == MODE_CLEAR
+        or (mode == MODE_WHOLE and convert(replace, chosen) == false)) then
       return chosen.label .. " cannot be emptied."
     end
   end,
@@ -400,17 +431,30 @@ local field   = by_label[values.field] or all_fields[1]
 local load = field.key
 if field.custom then load = "custom" end
 
-local spec = { fields = { load } }         -- active filter
+local spec = { fields = { load } }
+local total   -- number of caches to read; nil if not known beforehand
 if scope == SCOPE_SELECTED then
   spec.codes = opensak.selected()          -- exactly the selected rows
+  total = #spec.codes
 elseif scope == SCOPE_ALL then
-  spec.all = true                          -- every cache of the database
+  -- Every cache of the database. Their number is not known here, so the
+  -- progress bar only shows that work is going on.
+  spec.all = true
+else
+  total = opensak.count()                  -- active filter
 end
 
 local list = {}
+local read_progress = opensak.progress("Reading caches", total)
 for c in opensak.caches(spec) do
   list[#list + 1] = c
+  if #list % PROGRESS_EVERY == 0 and not read_progress:update(#list, c.code) then
+    read_progress:close()
+    opensak.message(CANCELLED, TITLE)
+    return
+  end
 end
+read_progress:close()
 
 if #list == 0 then
   opensak.message("There are no caches to change.", TITLE)
@@ -422,7 +466,8 @@ end
 ---------------------------------------------------------------------
 -- Work out the new value of every cache and keep only real changes.
 -- Everything is computed before the first write, so a failing regular
--- expression or a No in step 5 leaves the database untouched.
+-- expression, Cancel in the progress window or a No in step 5 leaves the
+-- database untouched.
 
 -- The caches whose value changes, each as
 -- { code = ..., old = old text, new = new text, value = value to write }.
@@ -436,15 +481,21 @@ local todo = {}
 local invalid = 0   -- the result does not convert to the field's type
 local emptied = 0   -- the result would empty a required field
 
--- Fills `todo` and counts `invalid` and `emptied`. No parameters and no
--- return value; runs inside pcall, because a regular expression may still
--- fail at run time (e.g. its 2 s limit per call).
+local compute_progress = opensak.progress("Working out the new values", #list)
+
+-- Fills `todo` and counts `invalid` and `emptied`. Runs inside pcall,
+-- because a regular expression may still fail at run time (e.g. its 2 s
+-- limit per call).
+--   returns: true when done, false if the user pressed Cancel
 local function compute()
   local pattern
   if mode == MODE_TEXT or mode == MODE_REGEX then
     pattern = build_pattern(mode, find, case)
   end
-  for _, c in ipairs(list) do
+  for i, c in ipairs(list) do
+    if i % PROGRESS_EVERY == 0 and not compute_progress:update(i, c.code) then
+      return false
+    end
     local old = get_value(c, field)
     local new
     if mode == MODE_WHOLE then
@@ -468,8 +519,8 @@ local function compute()
       if value == nil then
         invalid = invalid + 1
       elseif value == false and field.required then
-        -- Only the two replace actions can empty a value here; such a cache
-        -- keeps its value and is reported as left out.
+        -- E.g. a replace action that leaves nothing or only spaces; such a
+        -- cache keeps its value and is reported as left out.
         emptied = emptied + 1
       else
         -- The change is decided on the text form of the converted value, so
@@ -481,11 +532,18 @@ local function compute()
       end
     end
   end
+  return true
 end
 
-local ok, err = pcall(compute)
+-- result is what compute returned, or the error if it failed.
+local ok, result = pcall(compute)
+compute_progress:close()
 if not ok then
-  opensak.message("The replacement failed: " .. tostring(err), TITLE)
+  opensak.message("The replacement failed: " .. tostring(result), TITLE)
+  return
+end
+if not result then
+  opensak.message(CANCELLED, TITLE)
   return
 end
 
@@ -511,7 +569,7 @@ end
 ---------------------------------------------------------------------
 -- 5. Confirm
 ---------------------------------------------------------------------
--- Last chance to stop: there is no undo once the values are written. A few
+-- Ask before writing: there is no undo once all values are written. A few
 -- examples show the user what the action really does.
 
 local lines = { string.format("Change %s of %d of %d caches?", field.label, #todo, #list), "" }
@@ -529,13 +587,31 @@ end
 -- 6. Write
 ---------------------------------------------------------------------
 -- Write only the caches from step 4. One transaction is much faster for
--- many caches, and it is undone completely if an error occurs.
+-- many caches, and it is undone completely if an error occurs. A progress
+-- window shows how far it is; its Cancel button undoes everything too, so
+-- the caches are never left half changed.
 
-opensak.transaction(function()
-  for _, t in ipairs(todo) do
+local progress = opensak.progress(string.format("Changing %s", field.label), #todo)
+local cancelled = false
+
+local written, write_err = pcall(opensak.transaction, function()
+  for i, t in ipairs(todo) do
+    if not progress:update(i, t.code) then
+      cancelled = true
+      error("cancelled")   -- an error is what makes the transaction undo
+    end
     opensak.update(t.code, update_for(field, t.value))
   end
 end)
+progress:close()
+
+if cancelled then
+  opensak.message(CANCELLED, TITLE)
+  return
+end
+-- A real error is passed on, so OpenSAK reports it as usual. pcall only
+-- caught it to close the progress window first.
+if not written then error(write_err, 0) end
 
 ---------------------------------------------------------------------
 -- 7. Report

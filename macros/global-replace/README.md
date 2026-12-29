@@ -18,7 +18,7 @@ Copy `global-replace.lua` into OpenSAK's macros folder.
 Start the macro from OpenSAK's macro list. A form asks what to change:
 
 | Field | What it does |
-|---|---|
+| --- | --- |
 | **Which caches** | *Caches of the active filter*: the caches the list shows now. *Selected caches*: only the rows you selected in the list. *All caches of the database*: every cache, whatever the filter shows. |
 | **Field** | The field to change. Text: User data 1–4, User note, Macro sort, Name, Country, State, County. Numbers: User sort, Difficulty, Terrain, Elevation. Dates: Hidden date, Found date, DNF date. Yes/no: User flag, Macro flag, Locked, Found, DNF, FTF, Watch. The custom fields of the database are listed too, as `Custom: <name>`. |
 | **Action** | *Replace the whole value*: the field gets the text from "Replace with". *Replace text*: every occurrence of "Find" is replaced with "Replace with". *Replace text (regular expression)*: the same, but "Find" is a regular expression. *Add at the start* / *Add at the end*: the text is added before or after the current value. *Clear the field*: the field is emptied (a yes/no field is set to *no*). |
@@ -33,10 +33,10 @@ Every action works on the value as text, and the result is turned back into
 the field's type:
 
 | Type | Shown as | Accepted as result |
-|---|---|---|
-| Text | the text | any text |
-| Whole number (User sort) | `12` | a whole number |
-| Number (Difficulty, Terrain, Elevation) | `3.5` | a number; Difficulty and Terrain only 1 to 5 in steps of 0.5 |
+| --- | --- | --- |
+| Text | the text | any text; Name not only spaces |
+| Whole number (User sort) | `12` | a whole number; User sort only 0 or more |
+| Number (Difficulty, Terrain, Elevation) | `3.5` | a number; Difficulty and Terrain only 1 to 5 in steps of 0.5, Elevation only -1000 to 10000 |
 | Date | `2026-10-06` | e.g. `2026-10-06` or `06.10.2026`; always saved as `2026-10-06` |
 | Yes/no | `yes` / `no` | `yes`/`no`, `true`/`false`, `1`/`0`, in any case; empty means *no* |
 
@@ -46,6 +46,11 @@ checks right away that the text fits the field.
 Before anything is written, the macro tells you how many caches would change
 and shows a few examples (`GC12345: "todo" → "planned"`). Answer **No** to
 stop without changing anything.
+
+A progress window shows how far the macro is while it reads the caches,
+works out the new values and writes the changes. **Cancel** in that window
+stops the macro and leaves every cache unchanged, even if some changes were
+already written.
 
 ## Examples
 
@@ -68,13 +73,30 @@ stop without changing anything.
 - Regular expressions use Python syntax; `\1` in "Replace with" inserts the
   first capture.
 - Only caches whose value changes are written.
+- Locked caches are changed too: the lock only protects a cache from
+  imports, not from this macro.
 - Name, Country, State, County, Difficulty, Terrain and Hidden date come
   from imports: the next import overwrites them again unless the cache is
   locked.
-- Name can never be emptied: "Clear the field" is refused for it, and a
-  cache whose name a replacement would empty is left out (the confirmation
-  says how many).
-- A result that is not a valid number, date or yes/no value is not written;
-  the confirmation says how many caches are left out.
+- Name can never be emptied or hold only spaces: "Clear the field" is
+  refused for it, and a cache whose name a replacement would empty is left
+  out (the confirmation says how many).
+- A result that is not a valid number, date or yes/no value, or is outside
+  the field's limits, is not written; the confirmation says how many caches
+  are left out.
 - Each field is changed on its own: e.g. setting Found does not set the
   Found date.
+
+## Changes
+
+- 0.1
+  - Initial version
+- 1.0
+  - The built-in fields in the Field list are sorted alphabetically. *User
+    data 1* is preselected on the first run.
+  - New limits: User sort cannot be negative, Elevation must be from -1000
+    to 10000, and Name cannot consist only of spaces.
+  - A progress window with a Cancel button is shown while the macro reads
+    the caches, works out the new values and writes the changes. Cancel
+    leaves every cache unchanged.
+  - This README now says that locked caches are changed too.

@@ -43,8 +43,8 @@ Then an empty comment line (`--`) and a short "How it works" comment
 describing the steps below.
 
 - `Requires-API: 4`: every function used exists in API 4
-  (`opensak.date.parse` and `opensak.date.format` since 2, `opensak.form`
-  and `opensak.update` since 3, the `all` option of `opensak.caches` since
+  (`opensak.date.parse` and `opensak.date.format` since 2, `opensak.form`,
+  `opensak.progress` and `opensak.update` since 3, the `all` option of `opensak.caches` since
   3, `opensak.re.escape` since 3, the fields `macro_sort` and `macro_flag`,
   `opensak.custom_fields` and the `custom` key of `opensak.update` since 4).
 - `Permissions: write`: the macro changes cache data with `opensak.update`.
@@ -58,35 +58,37 @@ At the top, in a "Settings you can change" section:
   message box.
 - `local EXAMPLES = 3`: how many example changes ("old" → "new") the
   confirmation shows.
+- `local PROGRESS_EVERY = 20`: while reading and computing (steps 3 and 4),
+  the progress window is updated once per this many caches.
 - `local FIELDS`: the list of fields the user can choose, in form order. Each
   entry has the label shown in the form, how the field is read and written,
   and its type (see "Field types"; `text` when left out):
 
   | Label | Cache field | Type | Limits |
-  |---|---|---|---|
+  | --- | --- | --- | --- |
+  | Country | `country` | text | |
+  | County | `county` | text | |
+  | Difficulty | `difficulty` | real | `min = 1`, `max = 5`, `step = 0.5` |
+  | DNF | `dnf` | boolean | |
+  | DNF date | `dnf_date` | date | |
+  | Elevation | `elevation` | real | `min = -1000`, `max = 10000` |
+  | Found | `found` | boolean | |
+  | Found date | `found_date` | date | |
+  | FTF | `ftf` | boolean | |
+  | Hidden date | `hidden` | date | |
+  | Locked | `locked` | boolean | |
+  | Macro flag | `macro_flag` | boolean | |
+  | Macro sort | `macro_sort` | text | |
+  | Name | `name` | text | `required` |
+  | State | `state` | text | |
+  | Terrain | `terrain` | real | `min = 1`, `max = 5`, `step = 0.5` |
   | User data 1 | `user_data[1]` | text | |
   | User data 2 | `user_data[2]` | text | |
   | User data 3 | `user_data[3]` | text | |
   | User data 4 | `user_data[4]` | text | |
-  | User note | `note` | text | |
-  | Macro sort | `macro_sort` | text | |
-  | Name | `name` | text | `required` |
-  | Country | `country` | text | |
-  | State | `state` | text | |
-  | County | `county` | text | |
-  | User sort | `user_sort` | integer | |
-  | Difficulty | `difficulty` | real | `min = 1`, `max = 5`, `step = 0.5` |
-  | Terrain | `terrain` | real | `min = 1`, `max = 5`, `step = 0.5` |
-  | Elevation | `elevation` | real | |
-  | Hidden date | `hidden` | date | |
-  | Found date | `found_date` | date | |
-  | DNF date | `dnf_date` | date | |
   | User flag | `user_flag` | boolean | |
-  | Macro flag | `macro_flag` | boolean | |
-  | Locked | `locked` | boolean | |
-  | Found | `found` | boolean | |
-  | DNF | `dnf` | boolean | |
-  | FTF | `ftf` | boolean | |
+  | User note | `note` | text | |
+  | User sort | `user_sort` | integer | `min = 0` |
   | Watch | `watch` | boolean | |
 
   Only fields that `opensak.update` can write are offered. Fields that every
@@ -95,10 +97,14 @@ At the top, in a "Settings you can change" section:
   removing an entry here must be the only change needed to offer another
   built-in field.
 
+  `min`, `max` and `step` are each optional and apply to `integer` and
+  `real` fields. `min` and `max` themselves are allowed values.
+
   The Name entry is marked `required = true`: a cache must always have a
   name, and `opensak.update` cannot clear `name` with `false`. A required
-  field is never emptied (see the form check and steps 5–7). Any other
-  entry can be marked the same way.
+  field is never emptied (see the form check and steps 5–7), and a value of
+  only spaces counts as empty for it. Any other text entry can be marked
+  the same way.
 
   Custom fields are not listed here: they differ per database, so the
   macro reads them when it runs (see "Custom fields").
@@ -109,10 +115,10 @@ Every action works on the value as text and the result is converted back
 to the field's type. The text form and the accepted results are:
 
 | Type | Text form of the old value | Result accepted as | Written as |
-|---|---|---|---|
-| `text` | the text | any text | the text |
-| `integer` | e.g. `12` | a whole number, e.g. `12` or ` 12 ` | an integer (`math.tointeger`) |
-| `real` | e.g. `3.5`, a whole value without decimals (`3`), at most 10 significant digits | a finite number; with `min`, `max` and `step` only those values (e.g. 1–5 in steps of 0.5) | a number |
+| --- | --- | --- | --- |
+| `text` | the text | any text; for a `required` field, only spaces counts as `""` | the text |
+| `integer` | e.g. `12` | a whole number, e.g. `12` or ` 12 `, within the field's limits (e.g. at least 0) | an integer (`math.tointeger`) |
+| `real` | e.g. `3.5`, a whole value without decimals (`3`), at most 10 significant digits | a finite number within the field's limits (e.g. 1–5 in steps of 0.5) | a number |
 | `date` | `YYYY-MM-DD` | anything `opensak.date.parse(text)` understands, e.g. `2026-10-06` or `06.10.2026` | `YYYY-MM-DD`, made with `opensak.date.format(t, "%Y-%m-%d")` |
 | `boolean` | `yes` or `no` | `yes`/`no`, `true`/`false`, `1`/`0`, any case, spaces around ignored; `""` counts as `no` | `true` or `false` |
 
@@ -166,7 +172,7 @@ them a second time with `opensak.settings`. If the user cancels (the form
 returns `nil`), stop without changing anything.
 
 | id | type | Label | Options / limits | Default |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `scope` | `radio` | Which caches | `Caches of the active filter`, `Selected caches`, `All caches of the database` | `Caches of the active filter` |
 | `field` | `choice` | Field | the labels of `FIELDS`, then `Custom: <name>` for each custom field | `User data 1` |
 | `mode` | `radio` | Action | `Replace the whole value`, `Replace text`, `Replace text (regular expression)`, `Add at the start`, `Add at the end`, `Clear the field` | `Replace text` |
@@ -181,7 +187,7 @@ per cache whether the result can be written.
 uses, so the form stays clear:
 
 | Action | `find` | `replace` | `case` |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Replace the whole value | off | on | off |
 | Replace text | on | on | on |
 | Replace text (regular expression) | on | on | on |
@@ -210,15 +216,22 @@ error text (keeping the form open) when:
 - the action is "Replace the whole value" and `replace` does not convert to
   the chosen field's type. Text: `"<field label> needs <hint>."`, where the
   hint is:
-  - `integer`: `a whole number like 12`
-  - `real` with limits: `a number from <min> to <max> in steps of <step>`
+  - `integer` with limits: `a whole number<limits>`
+  - `integer` without limits: `a whole number like 12`
+  - `real` with limits: `a number<limits>`
   - `real` without limits: `a number like 3.5`
   - `date`: `a date like 2026-10-06`
   - `boolean`: `yes or no`
 
-  e.g. `"Found date needs a date like 2026-10-06."` The value is the same
+  `<limits>` is `from <min> to <max>`, `of at least <min>` (no `max`) or
+  `of at most <max>` (no `min`), followed by `in steps of <step>` if the
+  field has a `step`. Each part has one space in front of it.
+
+  e.g. `"Found date needs a date like 2026-10-06."` or
+  `"User sort needs a whole number of at least 0."` The value is the same
   for every cache, so it can be checked before anything else.
-- the action is "Clear the field" and the chosen field is `required`. Text:
+- the chosen field is `required` and the action is "Clear the field", or
+  "Replace the whole value" with only spaces in `replace`. Text:
   `"<field label> cannot be emptied."`, e.g. `"Name cannot be emptied."`
 
 Check the exact form API (field types, how `radio` and `choice` options are
@@ -240,6 +253,11 @@ in the OpenSAK repository.
    - *Caches of the active filter:* `opensak.caches{ fields = { … } }`.
    - *Selected caches:* `opensak.caches{ codes = opensak.selected(), fields = { … } }`.
    - *All caches of the database:* `opensak.caches{ all = true, fields = { … } }`.
+   - Show the progress with `opensak.progress("Reading caches", total)`. The
+     total is `opensak.count()` for the active filter and the number of
+     selected rows for the selected caches; for the whole database it is
+     left out. On Cancel, close the window, show
+     `"Cancelled. No caches were changed."` and stop.
    - If the list is empty, show `"There are no caches to change."` and stop.
 4. **Compute the new value** of every cache. The old value is the field's
    text form (see "Field types").
@@ -259,20 +277,24 @@ in the OpenSAK repository.
      at run time (e.g. its 2 s limit). Then show
      `"The replacement failed: <error>"` and stop. Nothing has been written
      at that point.
+   - Show the progress with
+     `opensak.progress("Working out the new values", <total>)`, and close
+     the window after the `pcall`. Cancel works as in step 3.
 5. **Work out the changes** before writing anything: collect the caches
    whose value actually changes (the text form of the converted result ≠ the
    old text form). Two kinds of caches are left out and counted instead:
-   - *Not valid:* the new text does not convert to the field's type.
-   - *Cannot be emptied:* the field is `required` and the result is empty.
-     Only "Replace text" and "Replace text (regular expression)" can produce
-     that, e.g. when Find matches the whole name.
+   - *Not valid:* the new text does not convert to the field's type or is
+     outside its limits.
+   - *Cannot be emptied:* the field is `required` and the result is empty or
+     only spaces, e.g. when Find matches the whole name.
 
    The sentences for left-out caches are
    `"<n> caches are left out because the result is not a valid <kind>."`
    and `"<n> caches are left out because <field label> cannot be emptied."`,
-   each only when its count is above 0. The kind is `whole number`
-   (`integer`), `number` (`real` without limits), `number from <min> to
-   <max> in steps of <step>` (`real` with limits), `date` or `yes/no value`.
+   each only when its count is above 0. The kind is
+   `whole number<limits>` (`integer`), `number<limits>` (`real`), `date` or
+   `yes/no value`, with `<limits>` as in the form check and empty for a
+   field without limits.
    If no cache is left to change, show
    `"None of the <total> caches would change."`, followed by those sentences,
    and stop without asking.
@@ -294,13 +316,20 @@ in the OpenSAK repository.
      which changes only that one user data field.
    - Custom field: `opensak.update(c.code, { custom = { [name] = value } })`.
    - Every other field: `opensak.update(c.code, { [field] = value })`.
+   - Show the progress with
+     `opensak.progress("Changing <field label>", <changed>)` and call
+     `p:update(i, code)` before each write. If it returns `false` (Cancel
+     pressed), raise an error inside the transaction, so everything is
+     undone, then show `"Cancelled. No caches were changed."` and stop.
+   - Run the transaction in `pcall`, so the progress window is always
+     closed; pass any other error on afterwards.
 8. **Report** with one `opensak.message(…, TITLE)`:
    `"<field label> changed in <changed> of <total> caches."`, e.g.
    `"User data 1 changed in 12 of 250 caches."` If caches were left out in
    step 5, add the sentences from step 5.
 
-The confirmation is the last chance to stop: there is no undo once the
-values are written.
+Cancel in the progress window of step 7 is the last chance to stop: there
+is no undo once all values are written.
 
 ## Style
 
@@ -337,7 +366,8 @@ use the macro, not for developers. It contains, in this order:
    caches, Field, Action, Find, Replace with, Match case) with what each
    option does. Mention that the form remembers the last choices, that the
    Field list also shows the database's custom fields as `Custom: <name>`,
-   and that the confirmation shows a few example changes. Then a short
+   that the confirmation shows a few example changes, and that Cancel in
+   any progress window leaves every cache unchanged. Then a short
    table of how numbers, dates and yes/no fields are shown and which
    results they accept (see "Field types").
 5. **Examples:** four short cases: renaming a tag in User data 1 with
@@ -349,14 +379,17 @@ use the macro, not for developers. It contains, in this order:
    - Make a backup of the database first: there is no undo.
    - Regular expressions use Python syntax; `\1` inserts the first capture.
    - Only caches whose value changes are written.
+   - Locked caches are changed too: the lock only protects a cache from
+     imports, not from this macro.
    - Name, Country, State, County, Difficulty, Terrain and Hidden date come
      from imports: the next import overwrites them again unless the cache is
      locked.
-   - Name can never be emptied: "Clear the field" is refused for it, and a
-     cache whose name a replacement would empty is left out (the
-     confirmation says how many).
-   - A result that is not a valid number, date or yes/no value is not
-     written; the confirmation says how many caches are left out.
+   - Name can never be emptied or hold only spaces: "Clear the field" is
+     refused for it, and a cache whose name a replacement would empty is
+     left out (the confirmation says how many).
+   - A result that is not a valid number, date or yes/no value, or is
+     outside the field's limits, is not written; the confirmation says how
+     many caches are left out.
    - Each field is changed on its own: e.g. setting Found does not set the
      Found date.
 
